@@ -16,7 +16,6 @@ from nltk.tree import Tree
 
 
 def ensure_nltk_data() -> None:
-    """Télécharge les ressources NLTK nécessaires (idempotent)."""
     packages = [
         "punkt",
         "punkt_tab",
@@ -49,7 +48,6 @@ def tokenize_words(text: str) -> List[str]:
 
 
 def word_frequencies(tokens: Sequence[str]) -> List[Tuple[str, int]]:
-    """Mots alphabétiques en minuscules, fréquences décroissantes."""
     words = [t.lower() for t in tokens if t.isalpha()]
     return Counter(words).most_common()
 
@@ -106,20 +104,12 @@ def extract_named_entities(tagged: List[Tuple[str, str]]) -> List[Tuple[str, str
     return out
 
 
-
-# Dates : plusieurs motifs couvrant des formats courants (EN + ISO).
-
 DATE_PATTERNS = [
-    # ISO 8601 : 2024-05-03, 2024-05-03T14:30:00
     r"\b\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2})?(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})?)?\b",
-    # DD/MM/YYYY ou MM/DD/YYYY (ambigu, on capture les deux styles numériques)
     r"\b\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}\b",
-    # 3 May 2024, May 3, 2024, 3rd May 2024
     r"\b(?:\d{1,2}(?:st|nd|rd|th)?\s+)?(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\s*,?\s*\d{1,2}(?:st|nd|rd|th)?(?:\s*,\s*\d{4})?\b",
     r"\b(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\s+\d{1,2}(?:st|nd|rd|th)?\s*,\s*\d{4}\b",
-    # Q1 2024, FY2023
     r"\b(?:Q[1-4]\s*['\u2019]?\s*\d{4}|FY\s*\d{4})\b",
-    # Années seules en contexte (optionnel : 4 chiffres entre 1000-2099)
     r"\b(?:1[0-9]{3}|20[0-9]{2})\b",
 ]
 
@@ -131,7 +121,9 @@ def compile_date_regex() -> re.Pattern:
 
 def extract_dates(text: str, pattern: re.Pattern | None = None) -> List[str]:
     pat = pattern or compile_date_regex()
-    return sorted(set(pat.findall(text)))
+    matches = pat.findall(text)
+    flat = [m if isinstance(m, str) else next(filter(None, m)) for m in matches]
+    return sorted(set(flat))
 
 
 def wordnet_lexical_info(word: str, pos_tag_token: str | None = None) -> dict:
@@ -151,7 +143,7 @@ def wordnet_lexical_info(word: str, pos_tag_token: str | None = None) -> dict:
             "exemples": [],
             "synonymes": [],
             "antonymes": [],
-            "note": "Aucun synset WordNet pour ce mot (essayer une autre forme ou POS).",
+            "note": "Aucun synset WordNet pour ce mot",
         }
 
     s0 = synsets[0]
@@ -178,10 +170,7 @@ def wordnet_lexical_info(word: str, pos_tag_token: str | None = None) -> dict:
 
 
 def prompt_user_stopwords() -> List[str]:
-    print(
-        "Mots vides utilisateur (séparés par des virgules, Entrée pour ignorer) : ",
-        end="",
-    )
+    print("Mots vides utilisateur (séparés par des virgules, Entrée pour ignorer) : ", end="")
     line = input().strip()
     if not line:
         return []
@@ -191,92 +180,73 @@ def prompt_user_stopwords() -> List[str]:
 def main() -> None:
     ensure_nltk_data()
 
-    print("=== Pipeline NLP (anglais) ===\n")
+    print("=== Pipeline NLP ===\n")
     path = input("Chemin du fichier texte (.txt) : ").strip().strip('"')
     text = read_text_file(path)
 
-    print("\n--- 2. Pré-traitement ---\n")
     sentences = segment_sentences(text)
-    print(f"a) Phrases ({len(sentences)}) :")
-    for i, s in enumerate(sentences[:10], 1):
-        print(f"  [{i}] {s[:120]}{'…' if len(s) > 120 else ''}")
-    if len(sentences) > 10:
-        print(f"  ... ({len(sentences) - 10} autres)")
+    print(f"\nPhrases: {len(sentences)}")
 
     raw_tokens = tokenize_words(text)
-    print(f"\nb) Tokens (échantillon) : {raw_tokens[:30]}{' ...' if len(raw_tokens) > 30 else ''}")
+    print(f"Tokens sample: {raw_tokens[:30]}")
 
     freq_all = word_frequencies(raw_tokens)
-    print("\nc) Fréquences mots (top 15) :")
+    print("\nTop words:")
     for w, c in freq_all[:15]:
-        print(f"  {w!r}: {c}")
+        print(w, c)
 
     std_stops = load_stopwords_standard()
     user_stops = prompt_user_stopwords()
     filtered = remove_stopwords(raw_tokens, std_stops, user_stops)
-    print(f"\nd) Après stop-words (standard + utilisateur) : {len(filtered)} tokens")
-    freq_no_stop = Counter(filtered).most_common()
-    print("   Fréquences (sans stop-words, top 10) :")
-    for w, c in freq_no_stop[:10]:
-        print(f"     {w!r}: {c}")
 
-    n_str = input("\nN (nombre de n-grammes à afficher) [défaut 10] : ").strip()
+    print(f"\nTokens after stopwords: {len(filtered)}")
+
+    n_str = input("N (default 10): ").strip()
     top_n = int(n_str) if n_str.isdigit() else 10
 
-    print("\n--- 3. N-grammes les plus fréquents (sans stop-words) ---\n")
     uni = top_ngrams(filtered, 1, top_n)
     bi = top_ngrams(filtered, 2, top_n)
     tri = top_ngrams(filtered, 3, top_n)
 
-    print("Uni-grammes :")
-    for gram, c in uni:
-        print(f"  {gram[0]!r}: {c}")
-    print("Bi-grammes :")
-    for gram, c in bi:
-        print(f"  {' '.join(gram)!r}: {c}")
-    print("Tri-grammes :")
-    for gram, c in tri:
-        print(f"  {' '.join(gram)!r}: {c}")
+    print("\nUnigrams:")
+    for g, c in uni:
+        print(g[0], c)
 
-    print("\n--- 4. POS tagging (sur tokens bruts, phrase par phrase) ---\n")
-    sample_sents = sentences[:3]
-    for s in sample_sents:
-        toks = word_tokenize(s)
-        tagged = pos_tag_tokens(toks)
-        print(f"Phrase : {s[:80]}{'…' if len(s) > 80 else ''}")
-        print(f"  Tags : {tagged[:20]}{' ...' if len(tagged) > 20 else ''}")
+    print("\nBigrams:")
+    for g, c in bi:
+        print(" ".join(g), c)
 
-    print("\n--- 5. Entités nommées (échantillon sur le texte complet) ---\n")
-    toks_full = word_tokenize(text)
-    tagged_full = pos_tag_tokens(toks_full)
+    print("\nTrigrams:")
+    for g, c in tri:
+        print(" ".join(g), c)
+
+    tagged_full = pos_tag_tokens(raw_tokens)
+    print("\nPOS sample:")
+    print(tagged_full[:20])
+
     entities = extract_named_entities(tagged_full)
-    for phrase, label in entities[:25]:
-        print(f"  [{label}] {phrase}")
-    if len(entities) > 25:
-        print(f"  ... ({len(entities) - 25} autres)")
+    print("\nEntities:")
+    for phrase, label in entities[:20]:
+        print(label, phrase)
 
-    print("\n--- 6. Dates (regex) ---\n")
     dates = extract_dates(text)
+    print("\nDates:")
     for d in dates:
-        print(f"  {d}")
+        print(d)
 
-    print("\n--- 7. Informations lexicales (WordNet) ---\n")
-    word = input("Mot à analyser (anglais) : ").strip()
+    word = input("\nWord: ").strip()
     if word:
-        tw = word_tokenize(word)
-        w0 = tw[0] if tw else word
-        tag_one = pos_tag_tokens([w0])[0][1] if w0 else "NN"
+        w0 = word_tokenize(word)[0]
+        tag_one = pos_tag_tokens([w0])[0][1]
         info = wordnet_lexical_info(w0, tag_one)
-        print(f"  Radical (Porter) : {info['radical']}")
-        print(f"  Lemme : {info['lemme']}")
-        print(f"  Définition : {info.get('definition')}")
-        print(f"  Exemples : {info.get('exemples')}")
-        print(f"  Synonymes : {info.get('synonymes')}")
-        print(f"  Antonymes : {info.get('antonymes')}")
-        if info.get("note"):
-            print(f"  Note : {info['note']}")
+        print("\nStem:", info["radical"])
+        print("Lemma:", info["lemme"])
+        print("Definition:", info["definition"])
+        print("Examples:", info["exemples"])
+        print("Synonyms:", info["synonymes"])
+        print("Antonyms:", info["antonymes"])
 
-    print("\nTerminé.")
+    print("\nDone.")
 
 
 if __name__ == "__main__":
@@ -286,6 +256,6 @@ if __name__ == "__main__":
         print(e, file=sys.stderr)
         sys.exit(1)
     except KeyboardInterrupt:
-        print("\nInterrompu.")
+        print("\nInterrupted.")
         sys.exit(130)
 #HAMMADOU islem , MOKEDDEM AKRAM were here :)
